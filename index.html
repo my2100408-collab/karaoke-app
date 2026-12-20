@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Mobile LRC Karaoke Player (Pitch Bar & Scoring)</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #181c26;
+      --text: #9aa3b8;
+      --active: #ffffff;
+      --accent: #4f8cff;
+      --ok: #2ea873;
+      --warn: #f0b429;
+      --border: #2a3142;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--active);
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    header {
+      padding: 10px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .file-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    label.file-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #23293a;
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .score-hud {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text);
+    }
+
+    .hud-box {
+      background: #121620;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+
+    .hud-box strong {
+      display: block;
+      font-size: 14px;
+      color: var(--active);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pitch-section {
+      background: #111520;
+      border-bottom: 1px solid var(--border);
+      padding: 6px 12px;
+    }
+
+    #pitchCanvas {
+      width: 100%;
+      height: 128px;
+      display: block;
+      border-radius: 8px;
+      background: #0b0e16;
+    }
+
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 28vh 18px;
+      scroll-behavior: smooth;
+    }
+
+    .lyrics-list {
+      max-width: 680px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .lyric-line {
+      font-size: clamp(17px, 4.8vw, 26px);
+      line-height: 1.5;
+      color: var(--text);
+      text-align: center;
+      transition: transform 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+      opacity: 0.55;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .lyric-line.active {
+      color: var(--active);
+      font-weight: 700;
+      opacity: 1;
+      transform: scale(1.05);
+      text-shadow: 0 0 18px rgba(79, 140, 255, 0.45);
+    }
+
+    footer {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    button.secondary {
+      background: #23293a;
+      border: 1px solid var(--border);
+    }
+
+    button.toggle.is-on {
+      background: var(--ok);
+      border-color: transparent;
+    }
+
+    .seek-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+
+    .sub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--text);
+    }
+
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .notice {
+      font-size: 11px;
+      color: #c5cde0;
+    }
+
+    .result-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 30;
+    }
+
+    .result-modal.open {
+      display: flex;
+    }
+
+    .result-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .result-score {
+      font-size: 48px;
+      font-weight: 800;
+      color: var(--warn);
+      line-height: 1.1;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="file-row">
+      <label class="file-btn">🎵 音源<input type="file" id="audioInput" accept="audio/*" /></label>
+      <label class="file-btn">📄 LRC<input type="file" id="lrcInput" accept=".lrc,text/plain" /></label>
+      <label class="file-btn">🎼 音程JSON<input type="file" id="pitchInput" accept=".json,application/json" /></label>
+    </div>
+
+    <div class="score-hud">
+      <div class="hud-box">スコア<strong id="hudScore">0.0</strong></div>
+      <div class="hud-box">ヒット率<strong id="hudHit">0%</strong></div>
+      <div class="hud-box">コンボ<strong id="hudCombo">0</strong></div>
+      <div class="hud-box">現在音程<strong id="hudNote">--</strong></div>
+    </div>
+  </header>
+
+  <section class="pitch-section">
+    <canvas id="pitchCanvas"></canvas>
+  </section>
+
+  <main id="lyricsContainer">
+    <div class="lyrics-list" id="lyricsList"></div>
+  </main>
+
+  <footer>
+    <div class="controls">
+      <button id="playBtn" type="button">再生</button>
+      <div class="seek-wrap">
+        <span id="currentTime">0:00</span>
+        <input type="range" id="seekBar" min="0" max="100" step="0.1" value="0" />
+        <span id="duration">0:00</span>
+      </div>
+    </div>
+
+    <div class="sub-row">
+      <div class="btn-group">
+        <button id="micToggleBtn" class="toggle secondary" type="button">🎤 マイク：OFF</button>
+        <button id="echoToggleBtn" class="toggle secondary" type="button">🌊 エコー：OFF</button>
+        <button id="scoreResetBtn" class="secondary" type="button">採点リセット</button>
+        <button id="resultBtn" class="secondary" type="button">結果表示</button>
+      </div>
+    </div>
+
+    <div class="sub-row">
+      <span>同期ズレ補正：<strong id="offsetLabel">0.0s</strong></span>
+      <div class="btn-group">
+        <button class="secondary" id="offsetMinus" type="button">-0.2s</button>
+        <button class="secondary" id="offsetReset" type="button">0.0s</button>
+        <button class="secondary" id="offsetPlus" type="button">+0.2s</button>
+      </div>
+    </div>
+
+    <div class="notice" id="notice">
+      ガイドJSON未読込時はデモ音程バーを表示します。マイクONで音程バー＆採点が動きます。
+    </div>
+  </footer>
+
+  <div class="result-modal" id="resultModal">
+    <div class="result-card">
+      <div style="font-size:14px;color:var(--text);">採点結果</div>
+      <div class="result-score" id="finalScore">0.0点</div>
+      <div style="font-size:13px;color:var(--text);" id="finalDetail">ヒット率 0% / 最大コンボ 0</div>
+      <button id="closeResultBtn" type="button">閉じる</button>
+    </div>
+  </div>
+
+  <audio id="audio" playsinline preload="metadata"></audio>
+
+  <script>
+    const SAMPLE_LRC = `
+[00:00.00]♪ 音源とLRCを読み込んでください ♪
+[00:04.00]上のバーに合わせて歌うと採点されます
+[00:08.50]緑＝ピッタリ / 黄＝惜しい / 赤＝ズレ
+[00:13.00]歌い終わったら「結果表示」をチェック
+    `.trim();
+
+    // ガイド音程形式: [{ start: 秒, end: 秒, midi: 60..79 }]
+    const DEFAULT_PITCH_GUIDE = [
+      { start: 0.5, end: 3.5, midi: 62 },
+      { start: 4.0, end: 7.5, midi: 64 },
+      { start: 8.5, end: 12.0, midi: 67 },
+      { start: 13.0, end: 17.5, midi: 69 },
+      { start: 18.0, end: 24.0, midi: 67 }
+    ];
+
+    const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+    const audio = document.getElementById("audio");
+    const pitchCanvas = document.getElementById("pitchCanvas");
+    const pctx = pitchCanvas.getContext("2d");
+
+    let lyrics = [];
+    let pitchGuide = DEFAULT_PITCH_GUIDE.slice();
+    let activeIndex = -1;
+    let offsetSec = 0;
+    let isSeeking = false;
+    let objectUrl = null;
+
+    // Web Audio API
+    let audioCtx = null;
+    let micStream = null;
+    let micSource = null;
+    let analyserNode = null;
+    let pitchBuffer = null;
+    let micGainNode = null;
+    let dryGainNode = null;
+    let echoWetGainNode = null;
+    let delayNode = null;
+    let feedbackGainNode = null;
+    let reverbNode = null;
+    let isMicOn = false;
+    let isEchoOn = false;
+
+    // 採点＆軌跡状態
+    let userPitchTrail = []; // { time, midi, state: 'hit'|'near'|'miss' }
+    let totalFrames = 0;
+    let hitFrames = 0;
+    let nearFrames = 0;
+    let currentCombo = 0;
+    let maxCombo = 0;
+    let lastScoredBucket = -1;
+
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = pitchCanvas.getBoundingClientRect();
+      pitchCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      pitchCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    function freqToMidi(freq) {
+      return 69 + 12 * Math.log2(freq / 440);
+    }
+
+    function midiToNoteName(midi) {
+      const rounded = Math.round(midi);
+      const name = NOTE_NAMES[((rounded % 12) + 12) % 12];
+      const octave = Math.floor(rounded / 12) - 1;
+      return `${name}${octave}`;
+    }
+
+    // 自己相関による基本周波数推定
+    function detectPitchAutocorrelation(buf, sampleRate) {
+      let rms = 0;
+      for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i];
+      rms = Math.sqrt(rms / buf.length);
+      if (rms < 0.018) return null;
+
+      const minFreq = 75;
+      const maxFreq = 900;
+      const minLag = Math.floor(sampleRate / maxFreq);
+      const maxLag = Math.floor(sampleRate / minFreq);
+
+      let bestLag = -1;
+      let bestCorr = 0;
+
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        let corr = 0;
+        for (let i = 0; i < buf.length - lag; i++) {
+          corr += buf[i] * buf[i + lag];
+        }
+        if (corr > bestCorr) {
+          bestCorr = corr;
+          bestLag = lag;
+        }
+      }
+      if (bestLag === -1) return null;
+
+      // 放物線補間で精度向上
+      const y1 = corrAt(buf, bestLag - 1);
+      const y2 = corrAt(buf, bestLag);
+      const y3 = corrAt(buf, bestLag + 1);
+      const denom = y1 - 2 * y2 + y3;
+      const shift = denom !== 0 ? (0.5 * (y1 - y3)) / denom : 0;
+      const freq = sampleRate / (bestLag + shift);
+
+      if (freq < minFreq || freq > maxFreq) return null;
+      return freq;
+    }
+
+    function corrAt(buf, lag) {
+      if (lag < 1) return 0;
+      let sum = 0;
+      for (let i = 0; i < buf.length - lag; i++) sum += buf[i] * buf[i + lag];
+      return sum;
+    }
+
+    function createImpulseResponse(ctx, durationSec = 1.5, decay = 2.4) {
+      const rate = ctx.sampleRate;
+      const length = Math.floor(rate * durationSec);
+      const impulse = ctx.createBuffer(2, length, rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < length; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+        }
+      }
+      return impulse;
+    }
+
+    async function ensureAudioGraph() {
+      if (audioCtx) {
+        if (audioCtx.state === "suspended") await audioCtx.resume();
+        return;
+      }
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx({ latencyHint: "interactive" });
+
+      analyserNode = audioCtx.createAnalyser();
+      analyserNode.fftSize = 2048;
+      pitchBuffer = new Float32Array(analyserNode.fftSize);
+
+      micGainNode = audioCtx.createGain();
+      micGainNode.gain.value = 0.9;
+
+      dryGainNode = audioCtx.createGain();
+      dryGainNode.gain.value = 1.0;
+
+      delayNode = audioCtx.createDelay(1.0);
+      delayNode.delayTime.value = 0.22;
+
+      feedbackGainNode = audioCtx.createGain();
+      feedbackGainNode.gain.value = 0.0;
+
+      reverbNode = audioCtx.createConvolver();
+      reverbNode.buffer = createImpulseResponse(audioCtx);
+
+      echoWetGainNode = audioCtx.createGain();
+      echoWetGainNode.gain.value = 0.0;
+
+      micGainNode.connect(analyserNode);
+      micGainNode.connect(dryGainNode);
+      dryGainNode.connect(audioCtx.destination);
+
+      micGainNode.connect(delayNode);
+      delayNode.connect(feedbackGainNode);
+      feedbackGainNode.connect(delayNode);
+      delayNode.connect(echoWetGainNode);
+
+      micGainNode.connect(reverbNode);
+      reverbNode.connect(echoWetGainNode);
+      echoWetGainNode.connect(audioCtx.destination);
+    }
+
+    function applyEchoState() {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      echoWetGainNode.gain.setTargetAtTime(isEchoOn ? 0.45 : 0.0, now, 0.02);
+      feedbackGainNode.gain.setTargetAtTime(isEchoOn ? 0.32 : 0.0, now, 0.02);
+      const btn = document.getElementById("echoToggleBtn");
+      btn.textContent = `🌊 エコー：${isEchoOn ? "ON" : "OFF"}`;
+      btn.classList.toggle("is-on", isEchoOn);
+    }
+
+    async function startMic() {
+      await ensureAudioGraph();
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      micSource = audioCtx.createMediaStreamSource(micStream);
+      micSource.connect(micGainNode);
+      isMicOn = true;
+      const btn = document.getElementById("micToggleBtn");
+      btn.textContent = "🎤 マイク：ON";
+      btn.classList.add("is-on");
+    }
+
+    function stopMic() {
+      if (micSource) { micSource.disconnect(); micSource = null; }
+      if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+      isMicOn = false;
+      const btn = document.getElementById("micToggleBtn");
+      btn.textContent = "🎤 マイク：OFF";
+      btn.classList.remove("is-on");
+      document.getElementById("hudNote").textContent = "--";
+    }
+
+    document.getElementById("micToggleBtn").addEventListener("click", async () => {
+      try {
+        if (!isMicOn) await startMic();
+        else stopMic();
+      } catch {
+        document.getElementById("notice").textContent = "マイクの許可を取得できませんでした（HTTPS環境を確認してください）。";
+      }
+    });
+
+    document.getElementById("echoToggleBtn").addEventListener("click", async () => {
+      await ensureAudioGraph();
+      isEchoOn = !isEchoOn;
+      applyEchoState();
+    });
+
+    function findTargetMidi(t) {
+      for (const seg of pitchGuide) {
+        if (t >= seg.start && t <= seg.end) return seg.midi;
+      }
+      return null;
+    }
+
+    function resetScoring() {
+      userPitchTrail = [];
+      totalFrames = 0;
+      hitFrames = 0;
+      nearFrames = 0;
+      currentCombo = 0;
+      maxCombo = 0;
+      lastScoredBucket = -1;
+      updateHud("--");
+    }
+
+    function updateHud(noteLabel) {
+      document.getElementById("hudNote").textContent = noteLabel;
+      const weighted = hitFrames * 1.0 + nearFrames * 0.6;
+      const score = totalFrames > 0 ? (weighted / totalFrames) * 100 : 0;
+      const hitRate = totalFrames > 0 ? Math.round(((hitFrames + nearFrames) / totalFrames) * 100) : 0;
+      document.getElementById("hudScore").textContent = score.toFixed(1);
+      document.getElementById("hudHit").textContent = `${hitRate}%`;
+      document.getElementById("hudCombo").textContent = String(maxCombo);
+    }
+
+    function openResultModal() {
+      const weighted = hitFrames * 1.0 + nearFrames * 0.6;
+      const score = totalFrames > 0 ? (weighted / totalFrames) * 100 : 0;
+      const hitRate = totalFrames > 0 ? Math.round(((hitFrames + nearFrames) / totalFrames) * 100) : 0;
+      document.getElementById("finalScore").textContent = `${score.toFixed(1)}点`;
+      document.getElementById("finalDetail").textContent = `ヒット率 ${hitRate}% / 最大コンボ ${maxCombo}`;
+      document.getElementById("resultModal").classList.add("open");
+    }
+
+    document.getElementById("scoreResetBtn").addEventListener("click", resetScoring);
+    document.getElementById("resultBtn").addEventListener("click", openResultModal);
+    document.getElementById("closeResultBtn").addEventListener("click", () => {
+      document.getElementById("resultModal").classList.remove("open");
+    });
+
+    function drawPitchCanvas(nowTime) {
+      const w = pitchCanvas.clientWidth;
+      const h = pitchCanvas.clientHeight;
+      const minMidi = 48; // C3
+      const maxMidi = 84; // C6
+      const windowSec = 6.0;
+      const playheadX = w * 0.28;
+
+      const midiToY = (m) => h - ((m - minMidi) / (maxMidi - minMidi)) * (h - 16) - 8;
+
+      pctx.clearRect(0, 0, w, h);
+
+      // グリッド線
+      pctx.strokeStyle = "rgba(154,163,184,0.12)";
+      pctx.lineWidth = 1;
+      for (let m = 52; m <= 80; m += 4) {
+        const y = midiToY(m);
+        pctx.beginPath();
+        pctx.moveTo(0, y);
+        pctx.lineTo(w, y);
+        pctx.stroke();
+      }
+
+      // お手本音程バー
+      const startT = nowTime - windowSec * 0.28;
+      const endT = startT + windowSec;
+
+      for (const seg of pitchGuide) {
+        if (seg.end < startT || seg.start > endT) continue;
+        const x1 = ((seg.start - startT) / windowSec) * w;
+        const x2 = ((seg.end - startT) / windowSec) * w;
+        const y = midiToY(seg.midi);
+        pctx.fillStyle = "rgba(79, 140, 255, 0.35)";
+        pctx.strokeStyle = "#6fa1ff";
+        pctx.lineWidth = 1.5;
+        pctx.beginPath();
+        pctx.roundRect(x1, y - 6, Math.max(6, x2 - x1), 12, 6);
+        pctx.fill();
+        pctx.stroke();
+      }
+
+      // 自分の音程軌跡
+      for (const pt of userPitchTrail) {
+        if (pt.time < startT || pt.time > endT) continue;
+        const x = ((pt.time - startT) / windowSec) * w;
+        const y = midiToY(pt.midi);
+        pctx.fillStyle = pt.state === "hit" ? "#2ea873" : pt.state === "near" ? "#f0b429" : "#e05260";
+        pctx.beginPath();
+        pctx.arc(x, y, 4.2, 0, Math.PI * 2);
+        pctx.fill();
+      }
+
+      // 再生位置ライン
+      pctx.strokeStyle = "rgba(255,255,255,0.75)";
+      pctx.lineWidth = 2;
+      pctx.beginPath();
+      pctx.moveTo(playheadX, 0);
+      pctx.lineTo(playheadX, h);
+      pctx.stroke();
+    }
+
+    // LRCパース＆描画
+    function parseLRC(lrcText) {
+      const lines = lrcText.split(/\r?\n/);
+      const parsed = [];
+      const tagRegex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+      for (const line of lines) {
+        const matches = [...line.matchAll(tagRegex)];
+        if (!matches.length) continue;
+        const text = line.replace(tagRegex, "").trim();
+        if (!text) continue;
+        for (const m of matches) {
+          const time = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3].padEnd(3, "0")) / 1000 : 0);
+          parsed.push({ time, text });
+        }
+      }
+      return parsed.sort((a, b) => a.time - b.time);
+    }
+
+    function renderLyrics(items) {
+      lyrics = items;
+      activeIndex = -1;
+      const list = document.getElementById("lyricsList");
+      list.innerHTML = "";
+      items.forEach((item) => {
+        const div = document.createElement("div");
+        div.className = "lyric-line";
+        div.textContent = item.text;
+        div.addEventListener("click", () => {
+          if (!Number.isFinite(audio.duration) || audio.duration === 0) return;
+          audio.currentTime = Math.max(0, item.time - offsetSec);
+          updateSync();
+        });
+        list.appendChild(div);
+      });
+    }
+
+    function formatTime(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return "0:00";
+      return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+    }
+
+    function updateSync() {
+      const t = audio.currentTime + offsetSec;
+      let nextIdx = -1;
+      for (let i = 0; i < lyrics.length; i++) {
+        if (t >= lyrics[i].time) nextIdx = i;
+        else break;
+      }
+      if (nextIdx !== activeIndex) {
+        const nodes = document.getElementById("lyricsList").children;
+        if (activeIndex >= 0 && nodes[activeIndex]) nodes[activeIndex].classList.remove("active");
+        activeIndex = nextIdx;
+        if (activeIndex >= 0 && nodes[activeIndex]) {
+          nodes[activeIndex].classList.add("active");
+          nodes[activeIndex].scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
+      const seekBar = document.getElementById("seekBar");
+      if (!isSeeking && Number.isFinite(audio.duration) && audio.duration > 0) {
+        seekBar.value = (audio.currentTime / audio.duration) * 100;
+      }
+      document.getElementById("currentTime").textContent = formatTime(audio.currentTime);
+    }
+
+    document.getElementById("audioInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = URL.createObjectURL(file);
+      audio.src = objectUrl;
+      resetScoring();
+    });
+
+    document.getElementById("lrcInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      renderLyrics(parseLRC(await file.text()));
+    });
+
+    document.getElementById("pitchInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const json = JSON.parse(await file.text());
+      if (Array.isArray(json)) {
+        pitchGuide = json.filter(x => typeof x.start === "number" && typeof x.end === "number" && typeof x.midi === "number");
+        document.getElementById("notice").textContent = `ガイド音程を読み込みました（${pitchGuide.length}区間）。`;
+      }
+    });
+
+    document.getElementById("playBtn").addEventListener("click", async () => {
+      if (!audio.src) {
+        alert("先に「音源」から音声ファイルを読み込んでください。");
+        return;
+      }
+      if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
+      if (audio.paused) {
+        await audio.play();
+        document.getElementById("playBtn").textContent = "一時停止";
+      } else {
+        audio.pause();
+        document.getElementById("playBtn").textContent = "再生";
+      }
+    });
+
+    audio.addEventListener("loadedmetadata", () => {
+      document.getElementById("duration").textContent = formatTime(audio.duration);
+    });
+    audio.addEventListener("ended", () => {
+      document.getElementById("playBtn").textContent = "再生";
+      openResultModal();
+    });
+
+    const seekBar = document.getElementById("seekBar");
+    seekBar.addEventListener("input", () => { isSeeking = true; });
+    seekBar.addEventListener("change", () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = (seekBar.value / 100) * audio.duration;
+      }
+      isSeeking = false;
+      updateSync();
+    });
+
+    function setOffset(val) {
+      offsetSec = Math.round(val * 10) / 10;
+      document.getElementById("offsetLabel").textContent = `${offsetSec >= 0 ? "+" : ""}${offsetSec.toFixed(1)}s`;
+    }
+    document.getElementById("offsetMinus").addEventListener("click", () => setOffset(offsetSec - 0.2));
+    document.getElementById("offsetReset").addEventListener("click", () => setOffset(0));
+    document.getElementById("offsetPlus").addEventListener("click", () => setOffset(offsetSec + 0.2));
+
+    function loop() {
+      const nowTime = audio.currentTime + offsetSec;
+      if (!audio.paused) updateSync();
+
+      if (isMicOn && analyserNode && pitchBuffer) {
+        analyserNode.getFloatTimeDomainData(pitchBuffer);
+        const freq = detectPitchAutocorrelation(pitchBuffer, audioCtx.sampleRate);
+        if (freq) {
+          const midi = freqToMidi(freq);
+          const target = findTargetMidi(nowTime);
+          let state = "miss";
+          if (target !== null) {
+            const diff = Math.abs(midi - target);
+            if (diff <= 0.6) state = "hit";
+            else if (diff <= 1.5) state = "near";
+          }
+
+          userPitchTrail.push({ time: nowTime, midi, state });
+          if (userPitchTrail.length > 600) userPitchTrail.shift();
+
+          const bucket = Math.floor(nowTime * 10); // 0.1秒単位で採点
+          if (!audio.paused && target !== null && bucket !== lastScoredBucket) {
+            lastScoredBucket = bucket;
+            totalFrames += 1;
+            if (state === "hit") {
+              hitFrames += 1;
+              currentCombo += 1;
+            } else if (state === "near") {
+              nearFrames += 1;
+              currentCombo += 1;
+            } else {
+              currentCombo = 0;
+            }
+            if (currentCombo > maxCombo) maxCombo = currentCombo;
+          }
+          updateHud(midiToNoteName(midi));
+        } else {
+          document.getElementById("hudNote").textContent = "--";
+        }
+      }
+
+      drawPitchCanvas(nowTime);
+      requestAnimationFrame(loop);
+    }
+
+    renderLyrics(parseLRC(SAMPLE_LRC));
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
